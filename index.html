@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="si">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Booking Manager (Online)</title>
+
+<style>
+  :root { --pad:12px; --gap:12px; font-family:system-ui,-apple-system,Segoe UI,Roboto,"Noto Sans",sans-serif; }
+  body { margin:0; padding:0; background:#f5f7fb; color:#111; }
+  .app { max-width:1000px; margin:18px auto; padding:18px; }
+  header { display:flex; gap:12px; align-items:center; justify-content:space-between; }
+  h1 { font-size:18px; margin:0; }
+  .layout { display:grid; grid-template-columns:280px 1fr; gap:16px; margin-top:12px; }
+  @media(max-width:760px){ .layout{grid-template-columns:1fr} .sidebar{order:2} .main{order:1} }
+  .card { background:#fff; border-radius:12px; padding:12px; box-shadow:0 6px 20px rgba(20,30,50,0.06); }
+  .form-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  label { font-size:13px; color:#444; display:block; margin-bottom:6px; }
+  input,select,textarea { width:100%; padding:8px; border-radius:8px; border:1px solid #e2e6ef; box-sizing:border-box; }
+  button { padding:8px 12px; border-radius:10px; border:0; background:#2b6df6; color:white; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:not-allowed; }
+  .muted { font-size:13px; color:#666; margin-top:6px; }
+  .sidebar { min-height:200px; }
+  .years-list, .months-list { margin:0; padding:0; list-style:none; }
+  .years-list li { padding:8px; cursor:pointer; border-radius:8px; }
+  .years-list li:hover { background:#f0f4ff; }
+  .years-list li.active { background:#e6efff; font-weight:600; }
+  .months-list li { display:inline-block; margin:4px; padding:6px 8px; border-radius:8px; cursor:pointer; }
+  .months-list li.active { background:#2b6df6; color:#fff; }
+  table { width:100%; border-collapse:collapse; margin-top:12px; }
+  th,td { padding:8px; border-bottom:1px solid #eef2fa; text-align:left; font-size:14px; }
+  .actions button { background:#ff6b6b; }
+  .small { font-size:13px; }
+  .controls { display:flex; gap:8px; align-items:center; }
+  .utility { display:flex; gap:8px; flex-wrap:wrap; }
+  .no-data { padding:16px; color:#666; }
+  .badge-online { font-size:11px; padding:3px 6px; border-radius:999px; background:#e3fcef; color:#046c4e; }
+</style>
+</head>
+
+<body>
+  <div class="app">
+    <header>
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <h1>Booking Manager</h1>
+        <span class="badge-online">Online – shared between phones</span>
+      </div>
+      <div class="controls">
+        <div class="utility">
+          <button id="exportBtn">Export</button>
+          <button id="importBtn">Import</button>
+          <input id="importFile" type="file" accept=".json" style="display:none"/>
+        </div>
+      </div>
+    </header>
+
+    <div class="layout">
+      <div class="card sidebar">
+        <h3>New Booking</h3>
+        <div style="margin-top:8px">
+
+          <div class="form-row">
+            <div>
+              <label>Customer name</label>
+              <input id="custName" />
+            </div>
+            <div>
+              <label>Phone</label>
+              <input id="phone" />
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-top:8px">
+            <div><label>Date</label><input id="date" type="date" /></div>
+            <div><label>Pax</label><input id="pax" type="number" min="1" value="1" /></div>
+          </div>
+
+          <div class="form-row" style="margin-top:8px">
+            <div><label>Check-in</label><input id="checkIn" type="time" /></div>
+            <div><label>Check-out</label><input id="checkOut" type="time" /></div>
+          </div>
+
+          <div style="margin-top:8px">
+            <label>Advance</label>
+            <input id="advance" type="number" min="0" value="0" />
+          </div>
+
+          <div style="margin-top:10px;display:flex;gap:8px">
+            <button id="addBtn">Add booking</button>
+            <button id="clearForm" style="background:#888">Clear</button>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="main">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between">
+            <strong>Browse Bookings</strong>
+            <div class="small">Select year → month</div>
+          </div>
+
+          <hr/>
+
+          <div style="display:flex;gap:12px;flex-wrap:wrap">
+            <div style="min-width:180px">
+              <strong>Years</strong>
+              <ul id="years" class="years-list"></ul>
+            </div>
+
+            <div>
+              <strong>Months</strong>
+              <ul id="months" class="months-list"></ul>
+            </div>
+          </div>
+
+          <div id="bookingsContainer" style="margin-top:12px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<!-- Firebase SDK -->
+<script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/11.0.1/firebase-database-compat.js"></script>
+
+<script>
+(() => {
+
+  // -------------------------------
+  // 100% FIXED FIREBASE CONFIG
+  // -------------------------------
+  const firebaseConfig = {
+    apiKey: "AIzaSyAmkH20mIJZzSPZJW6zNuUp37N6r1isW10",
+    authDomain: "booking-manager-bc8ea.firebaseapp.com",
+    projectId: "booking-manager-bc8ea",
+    storageBucket: "booking-manager-bc8ea.firebasestorage.app",
+    messagingSenderId: "2385678600",
+    appId: "1:2385678600:web:99ebe79b804d6c0474dcbd",
+    databaseURL: "https://booking-manager-bc8ea-default-rtdb.asia-southeast1.firebasedatabase.app"
+  };
+
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.database();
+  const bookingsRef = db.ref("bookings");
+
+  let bookings = [];
+  let selectedYear = null;
+  let selectedMonth = null;
+
+  function getYear(d){ return d ? Number(d.split("-")[0]) : null; }
+  function getMonth(d){ return d ? Number(d.split("-")[1]) : null; }
+
+  function escapeHtml(s){
+    return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function renderYears(){
+    const el=document.getElementById("years");
+    el.innerHTML="";
+    const years=[...new Set(bookings.map(b=>getYear(b.date)).filter(Boolean))].sort((a,b)=>b-a);
+    if(years.length===0){ el.innerHTML="<li class='no-data'>No bookings</li>"; return;}
+    years.forEach(y=>{
+      const li=document.createElement("li");
+      li.textContent=y;
+      if(y===selectedYear) li.classList.add("active");
+      li.onclick=()=>{selectedYear=y;selectedMonth=null;renderAll();};
+      el.appendChild(li);
+    });
+  }
+
+  function renderMonths(){
+    const el=document.getElementById("months");
+    el.innerHTML="";
+    if(!selectedYear){ el.innerHTML="<div class='no-data'>Select a year</div>"; return;}
+    const months=[...new Set(
+      bookings.filter(b=>getYear(b.date)===selectedYear).map(b=>getMonth(b.date)).filter(Boolean)
+    )].sort((a,b)=>a-b);
+    if(months.length===0){ el.innerHTML="<div class='no-data'>No months</div>"; return;}
+    const names=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    months.forEach(m=>{
+      const li=document.createElement("li");
+      li.textContent=`${names[m-1]} (${m})`;
+      if(m===selectedMonth) li.classList.add("active");
+      li.onclick=()=>{selectedMonth=m;renderAll();};
+      el.appendChild(li);
+    });
+  }
+
+  function renderBookings(){
+    const c=document.getElementById("bookingsContainer");
+    c.innerHTML="";
+    if(!selectedYear||!selectedMonth){
+      c.innerHTML="<div class='no-data'>Select a year & month</div>";
+      return;
+    }
+    const list=bookings.filter(b=>getYear(b.date)===selectedYear && getMonth(b.date)===selectedMonth)
+                       .sort((a,b)=>a.date<b.date?-1:1);
+
+    if(list.length===0){
+      c.innerHTML="<div class='no-data'>No bookings</div>";
+      return;
+    }
+
+    const t=document.createElement("table");
+    t.innerHTML=`
+      <thead><tr>
+        <th>Date</th><th>Customer</th><th>Phone</th><th>Pax</th>
+        <th>Check-in/out</th><th>Advance</th><th>Action</th>
+      </tr></thead>
+    `;
+    const tb=document.createElement("tbody");
+
+    list.forEach(b=>{
+      const tr=document.createElement("tr");
+      tr.innerHTML=`
+        <td>${b.date}</td>
+        <td>${escapeHtml(b.customer)}</td>
+        <td>${escapeHtml(b.phone)}</td>
+        <td>${b.pax}</td>
+        <td>${b.checkIn||'-'} / ${b.checkOut||'-'}</td>
+        <td>${b.advance||0}</td>
+        <td><button class="delBtn" data-id="${b.id}">Delete</button></td>
+      `;
+      tb.appendChild(tr);
+    });
+
+    t.appendChild(tb);
+    c.appendChild(t);
+
+    c.querySelectorAll(".delBtn").forEach(btn=>{
+      btn.onclick=()=>{
+        const id=btn.dataset.id;
+        if(confirm("Delete this booking?")) bookingsRef.child(id).remove();
+      };
+    });
+  }
+
+  function renderAll(){
+    renderYears(); renderMonths(); renderBookings();
+  }
+
+  function clearForm(){
+    document.getElementById("custName").value="";
+    document.getElementById("phone").value="";
+    document.getElementById("date").value="";
+    document.getElementById("pax").value="1";
+    document.getElementById("checkIn").value="";
+    document.getElementById("checkOut").value="";
+    document.getElementById("advance").value="0";
+  }
+
+  function addBooking(){
+    const cust=document.getElementById("custName").value.trim();
+    const phone=document.getElementById("phone").value.trim();
+    const date=document.getElementById("date").value;
+    const pax=Number(document.getElementById("pax").value)||1;
+    const inT=document.getElementById("checkIn").value;
+    const outT=document.getElementById("checkOut").value;
+    const adv=Number(document.getElementById("advance").value)||0;
+
+    if(!cust||!date){ alert("Customer name + Date required"); return;}
+
+    const id=bookingsRef.push().key;
+    bookingsRef.child(id).set({
+      id, customer:cust, phone, date, pax,
+      checkIn:inT, checkOut:outT, advance:adv
+    });
+
+    selectedYear=getYear(date);
+    selectedMonth=getMonth(date);
+    clearForm();
+  }
+
+  function exportJSON(){
+    const blob=new Blob([JSON.stringify(bookings,null,2)],{type:"application/json"});
+    const url=URL.createObjectURL(blob);
+    const a=document.createElement("a");
+    a.href=url;a.download="bookings_export.json";a.click();URL.revokeObjectURL(url);
+  }
+
+  function importJSON(file){
+    const r=new FileReader();
+    r.onload=e=>{
+      const arr=JSON.parse(e.target.result);
+      const up={};
+      arr.forEach(b=> up[b.id]=b );
+      bookingsRef.update(up);
+      alert("Import complete.");
+    };
+    r.readAsText(file);
+  }
+
+  function listen(){
+    bookingsRef.on("value",snap=>{
+      bookings=Object.values(snap.val()||{});
+      renderAll();
+    });
+  }
+
+  function init(){
+    document.getElementById("addBtn").onclick=addBooking;
+    document.getElementById("clearForm").onclick=clearForm;
+    document.getElementById("exportBtn").onclick=exportJSON;
+    document.getElementById("importBtn").onclick=()=>document.getElementById("importFile").click();
+    document.getElementById("importFile").onchange=e=>{
+      if(e.target.files[0]) importJSON(e.target.files[0]);
+    };
+    listen();
+  }
+
+  init();
+
+})();
+</script>
+</body>
+          </html>
